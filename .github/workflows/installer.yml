@@ -41,6 +41,13 @@ jobs:
           ls -la rezultat
           test -n "$(ls rezultat)"
           head -30 rezultat/*
+      - name: Запасные навыки — живые цены моделей
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          cd ~/HermesWork
+          ls ~/.hermes/skills/hc7/cheap-ai-stack/scripts/prices.py ~/.hermes/skills/hc7/unorouter-subagents/scripts/uno.py
+          hermes chat -Q -q "Сколько сейчас стоит модель glm-5.3 у разных сервисов? Проверь цены вживую своим навыком. Ответь коротко списком, не задавай вопросов." 2>&1 | tee rezultat/ceny.txt | tail -25
+          grep -E "¥|₽|\\$" rezultat/ceny.txt
       - name: Навыки — картинка, презентация, монтаж
         run: |
           export PATH="$HOME/.local/bin:$PATH"
@@ -101,6 +108,16 @@ jobs:
           Get-ChildItem rezultat
           if (-not (Get-ChildItem rezultat)) { exit 1 }
           Get-Content -Encoding UTF8 (Get-ChildItem rezultat | Select-Object -First 1).FullName -TotalCount 30
+      - name: Запасные навыки — живые цены моделей
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Set-Location (Join-Path $env:USERPROFILE 'HermesWork')
+          Get-ChildItem (Join-Path $env:LOCALAPPDATA 'hermes\skills\hc7') -Directory | ForEach-Object Name
+          & hermes chat -Q -q "Сколько сейчас стоит модель glm-5.3 у разных сервисов? Проверь цены вживую своим навыком. Ответь коротко списком, не задавай вопросов." 2>&1 | Tee-Object -FilePath rezultat\ceny.txt | Select-Object -Last 25
+          if (-not (Select-String -Path rezultat\ceny.txt -Pattern '¥|₽|\$' -Quiet)) { exit 1 }
+          exit 0
       - name: Навыки — картинка, презентация, монтаж
         shell: pwsh
         run: |
