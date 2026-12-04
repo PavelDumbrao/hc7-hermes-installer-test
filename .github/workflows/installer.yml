@@ -7,6 +7,11 @@ on:
         description: "Также прогнать OpenCode по install.md"
         type: boolean
         default: true
+      os:
+        description: "Какие системы"
+        type: choice
+        options: [all, windows, mac]
+        default: all
   push:
     branches: [main]
 
@@ -15,6 +20,7 @@ env:
 
 jobs:
   script-mac:
+    if: github.event_name == 'push' || inputs.os != 'windows'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -36,14 +42,16 @@ jobs:
           head -30 rezultat/*
 
   script-win:
+    if: github.event_name == 'push' || inputs.os != 'mac'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - name: Установка скриптом с сайта (Windows PowerShell 5.1)
-        shell: powershell
+        shell: pwsh
         env:
           HC7_KEY: ${{ secrets.HC7_KEY }}
         run: |
+          $ErrorActionPreference = 'Continue'
           $PSVersionTable.PSVersion
           $f = Join-Path $env:TEMP 'hc7-install.ps1'
           Invoke-WebRequest -UseBasicParsing "$env:SITE/install-win.ps1" -OutFile $f
@@ -53,8 +61,9 @@ jobs:
           (Get-Command hermes).Source | Split-Path | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           exit 0
       - name: Первая победа — разбери планёрку
-        shell: powershell
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           Set-Location (Join-Path $env:USERPROFILE 'HermesWork')
           & hermes chat -Q -q "Разбери планёрку" 2>&1 | Select-Object -Last 20
@@ -63,7 +72,7 @@ jobs:
           Get-Content -Encoding UTF8 (Get-ChildItem rezultat | Select-Object -First 1).FullName -TotalCount 30
 
   opencode-mac:
-    if: github.event_name == 'push' || inputs.opencode
+    if: github.event_name == 'push' || (inputs.opencode && inputs.os != 'windows')
     runs-on: macos-latest
     timeout-minutes: 50
     steps:
@@ -89,20 +98,22 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"; hermes --version
 
   opencode-win:
-    if: github.event_name == 'push' || inputs.opencode
+    if: github.event_name == 'push' || (inputs.opencode && inputs.os != 'mac')
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
       - name: Ставим OpenCode как участник
-        shell: powershell
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
           npm install -g opencode-ai
           opencode --version
       - name: OpenCode ведёт установку по install.md
-        shell: powershell
+        shell: pwsh
         env:
           HC7_KEY: ${{ secrets.HC7_KEY }}
         run: |
+          $ErrorActionPreference = 'Continue'
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           New-Item -ItemType Directory -Force "$env:USERPROFILE\oc" | Out-Null
           Set-Location "$env:USERPROFILE\oc"
@@ -111,9 +122,11 @@ jobs:
           exit 0
       - name: Проверка результата
         if: always()
-        shell: powershell
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           Write-Host '--- журнал установки'
           Get-Content "$env:USERPROFILE\hc7-install.log" -Tail 25 -ErrorAction SilentlyContinue
           if (-not (Select-String -Path "$env:USERPROFILE\hc7-install.log" -Pattern 'HC7_RESULT=OK' -Quiet -ErrorAction SilentlyContinue)) { exit 1 }
+          Get-Content "$env:USERPROFILE\oc-run.log" -Tail 60 -ErrorAction SilentlyContinue
