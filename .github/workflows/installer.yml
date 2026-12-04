@@ -27,6 +27,7 @@ jobs:
       - name: Установка скриптом с сайта
         env:
           HC7_KEY: ${{ secrets.HC7_KEY }}
+          HC7_MEDIA_KEY: ${{ secrets.HC7_MEDIA_KEY }}
         run: |
           sw_vers; uname -m; df -h ~ | tail -1
           curl -fsSL "$SITE/install.sh" -o i.sh
@@ -40,6 +41,21 @@ jobs:
           ls -la rezultat
           test -n "$(ls rezultat)"
           head -30 rezultat/*
+      - name: Навыки — картинка, презентация, монтаж
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          cd ~/HermesWork
+          hermes chat -Q -q "Сделай квадратную картинку-обложку для поста студии йоги «Тихая гавань» с надписью «Первое занятие бесплатно». Сохрани в rezultat под именем oblozhka.png. Не задавай вопросов." 2>&1 | tail -15
+          hermes chat -Q -q "Сделай презентацию в PDF на 4 слайда про студию йоги по файлу vhod/voprosy_klientov.txt. Новые картинки не генерируй, на обложку поставь rezultat/oblozhka.png. Не задавай вопросов и не жди подтверждений, бери разумные значения." 2>&1 | tail -15
+          hermes chat -Q -q "Сделай вертикальное слайд-шоу на 6 секунд из картинки rezultat/oblozhka.png и вшей субтитры «Первое занятие бесплатно». Результат положи в rezultat. Не задавай вопросов." 2>&1 | tail -15
+          echo '--- rezultat:'; find rezultat -type f -exec ls -la {} \;
+          test -n "$(find rezultat -name '*.png')" && test -n "$(find rezultat -name '*.pdf')" && test -n "$(find rezultat -name '*.mp4')"
+      - name: Сохранить результаты
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rezultat-mac
+          path: ~/HermesWork/rezultat
 
   script-win:
     if: github.event_name == 'push' || inputs.os != 'mac'
@@ -50,6 +66,7 @@ jobs:
         shell: pwsh
         env:
           HC7_KEY: ${{ secrets.HC7_KEY }}
+          HC7_MEDIA_KEY: ${{ secrets.HC7_MEDIA_KEY }}
         run: |
           $ErrorActionPreference = 'Continue'
           $PSVersionTable.PSVersion
@@ -70,6 +87,25 @@ jobs:
           Get-ChildItem rezultat
           if (-not (Get-ChildItem rezultat)) { exit 1 }
           Get-Content -Encoding UTF8 (Get-ChildItem rezultat | Select-Object -First 1).FullName -TotalCount 30
+      - name: Навыки — картинка, презентация, монтаж
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Set-Location (Join-Path $env:USERPROFILE 'HermesWork')
+          & hermes chat -Q -q "Сделай квадратную картинку-обложку для поста студии йоги «Тихая гавань» с надписью «Первое занятие бесплатно». Сохрани в rezultat под именем oblozhka.png. Не задавай вопросов." 2>&1 | Select-Object -Last 15
+          & hermes chat -Q -q "Сделай презентацию в PDF на 4 слайда про студию йоги по файлу vhod/voprosy_klientov.txt. Новые картинки не генерируй, на обложку поставь rezultat/oblozhka.png. Не задавай вопросов и не жди подтверждений, бери разумные значения." 2>&1 | Select-Object -Last 15
+          & hermes chat -Q -q "Сделай вертикальное слайд-шоу на 6 секунд из картинки rezultat/oblozhka.png и вшей субтитры «Первое занятие бесплатно». Результат положи в rezultat. Не задавай вопросов." 2>&1 | Select-Object -Last 15
+          Write-Host '--- rezultat:'; Get-ChildItem rezultat -Recurse -File | Format-Table Length, FullName -AutoSize | Out-String -Width 300
+          $ok = (Get-ChildItem rezultat -Recurse -Include *.png) -and (Get-ChildItem rezultat -Recurse -Include *.pdf) -and (Get-ChildItem rezultat -Recurse -Include *.mp4)
+          if (-not $ok) { exit 1 }
+          exit 0
+      - name: Сохранить результаты
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rezultat-win
+          path: ~/HermesWork/rezultat
 
   opencode-mac:
     if: github.event_name == 'push' || (inputs.opencode && inputs.os != 'windows')
@@ -83,18 +119,20 @@ jobs:
       - name: OpenCode ведёт установку по install.md
         env:
           HC7_KEY: ${{ secrets.HC7_KEY }}
+          HC7_MEDIA_KEY: ${{ secrets.HC7_MEDIA_KEY }}
         run: |
           mkdir -p ~/oc && cd ~/oc
           printf '%s' '{"$schema":"https://opencode.ai/config.json","permission":{"edit":"allow","bash":"allow","webfetch":"allow","external_directory":"allow"}}' > opencode.json
           opencode --version
           opencode models opencode 2>&1 | grep -i free || true
           opencode run --model opencode/deepseek-v4.1-flash-free \
-            "Прочитай задание $SITE/install.md и выполни его по шагам. Мой ключ интенсива: $HC7_KEY" 2>&1 | tee ~/oc-run.log | tail -80
+            "Прочитай задание $SITE/install.md и выполни его по шагам. Закреп группы: Ключ интенсива: $HC7_KEY Медиа-ключ для картинок и видео: $HC7_MEDIA_KEY" 2>&1 | tee ~/oc-run.log | tail -80
       - name: Проверка результата
         if: always()
         run: |
           echo "--- журнал установки"; tail -25 ~/hc7-install.log || true
           grep -q '^HC7_RESULT=OK' ~/hc7-install.log
+          grep -q 'медиа-ключ работает' ~/hc7-install.log
           export PATH="$HOME/.local/bin:$PATH"; hermes --version
 
   opencode-win:
@@ -112,13 +150,14 @@ jobs:
         shell: pwsh
         env:
           HC7_KEY: ${{ secrets.HC7_KEY }}
+          HC7_MEDIA_KEY: ${{ secrets.HC7_MEDIA_KEY }}
         run: |
           $ErrorActionPreference = 'Continue'
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           New-Item -ItemType Directory -Force "$env:USERPROFILE\oc" | Out-Null
           Set-Location "$env:USERPROFILE\oc"
           '{"$schema":"https://opencode.ai/config.json","permission":{"edit":"allow","bash":"allow","webfetch":"allow","external_directory":"allow"}}' | Out-File -Encoding ascii opencode.json
-          & opencode run --model opencode/deepseek-v4.1-flash-free "Прочитай задание $env:SITE/install.md и выполни его по шагам. Мой ключ интенсива: $env:HC7_KEY" 2>&1 | Tee-Object -FilePath "$env:USERPROFILE\oc-run.log" | Select-Object -Last 80
+          & opencode run --model opencode/deepseek-v4.1-flash-free "Прочитай задание $env:SITE/install.md и выполни его по шагам. Закреп группы: Ключ интенсива: $env:HC7_KEY Медиа-ключ для картинок и видео: $env:HC7_MEDIA_KEY" 2>&1 | Tee-Object -FilePath "$env:USERPROFILE\oc-run.log" | Select-Object -Last 80
           exit 0
       - name: Проверка результата
         if: always()
