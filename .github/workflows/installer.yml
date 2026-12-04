@@ -50,6 +50,20 @@ jobs:
           hermes chat -Q -q "Сделай вертикальное слайд-шоу на 6 секунд из картинки rezultat/oblozhka.png и вшей субтитры «Первое занятие бесплатно». Результат положи в rezultat. Не задавай вопросов." 2>&1 | tail -15
           echo '--- rezultat:'; find rezultat -type f -exec ls -la {} \;
           test -n "$(find rezultat -name '*.png')" && test -n "$(find rezultat -name '*.pdf')" && test -n "$(find rezultat -name '*.mp4')"
+      - name: Диагностика — монтаж напрямую
+        if: always()
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          eval "$(hermes pm env 2>/dev/null | python3 -c 'import json,sys; print("export PATH=" + json.load(sys.stdin)["PATH"] + ":$PATH")')" || true
+          which python ffmpeg || true
+          ffmpeg -hide_banner -filters 2>/dev/null | grep -E " (drawtext|subtitles|boxblur) " || echo "НЕТ нужных фильтров"
+          S=$(dirname "$(hermes config path | tail -1)")/skills/hc7/montazh/scripts/montazh.py
+          cd ~/HermesWork && mkdir -p diag
+          printf '1\n00:00:00,500 --> 00:00:05,500\nПервое занятие бесплатно\n' > diag/s.srt
+          python "$S" slajdshou diag/sh.mp4 rezultat/oblozhka.png --sek 6 --vertikal
+          python "$S" subtitry diag/sh.mp4 diag/s.srt diag/sh_sub.mp4
+          python "$S" kadr diag/sh_sub.mp4 diag/kadr.jpg --t 3
+          cp -R diag rezultat/diag || true
       - name: Сохранить результаты
         if: always()
         uses: actions/upload-artifact@v4
