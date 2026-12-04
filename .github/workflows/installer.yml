@@ -1,0 +1,119 @@
+name: HC7 installer test
+
+on:
+  workflow_dispatch:
+    inputs:
+      opencode:
+        description: "Также прогнать OpenCode по install.md"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+
+env:
+  SITE: https://hardcoding.proaicommunity.online/hermes/setup
+
+jobs:
+  script-mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Установка скриптом с сайта
+        env:
+          HC7_KEY: ${{ secrets.HC7_KEY }}
+        run: |
+          sw_vers; uname -m; df -h ~ | tail -1
+          curl -fsSL "$SITE/install.sh" -o i.sh
+          bash i.sh 2>&1 | tee ~/hc7-install.log
+          grep -q '^HC7_RESULT=OK' ~/hc7-install.log
+      - name: Первая победа — разбери планёрку
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          cd ~/HermesWork
+          hermes chat -Q -q "Разбери планёрку" 2>&1 | tail -20
+          ls -la rezultat
+          test -n "$(ls rezultat)"
+          head -30 rezultat/*
+
+  script-win:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Установка скриптом с сайта (Windows PowerShell 5.1)
+        shell: powershell
+        env:
+          HC7_KEY: ${{ secrets.HC7_KEY }}
+        run: |
+          $PSVersionTable.PSVersion
+          $f = Join-Path $env:TEMP 'hc7-install.ps1'
+          Invoke-WebRequest -UseBasicParsing "$env:SITE/install-win.ps1" -OutFile $f
+          & powershell -NoProfile -ExecutionPolicy Bypass -File $f *>&1 | Tee-Object -FilePath "$env:USERPROFILE\hc7-install.log"
+          if (-not (Select-String -Path "$env:USERPROFILE\hc7-install.log" -Pattern '^HC7_RESULT=OK' -Quiet)) { exit 1 }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')
+          (Get-Command hermes).Source | Split-Path | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          exit 0
+      - name: Первая победа — разбери планёрку
+        shell: powershell
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Set-Location (Join-Path $env:USERPROFILE 'HermesWork')
+          & hermes chat -Q -q "Разбери планёрку" 2>&1 | Select-Object -Last 20
+          Get-ChildItem rezultat
+          if (-not (Get-ChildItem rezultat)) { exit 1 }
+          Get-Content -Encoding UTF8 (Get-ChildItem rezultat | Select-Object -First 1).FullName -TotalCount 30
+
+  opencode-mac:
+    if: github.event_name == 'push' || inputs.opencode
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - name: Ставим OpenCode как участник
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: OpenCode ведёт установку по install.md
+        env:
+          HC7_KEY: ${{ secrets.HC7_KEY }}
+        run: |
+          mkdir -p ~/oc && cd ~/oc
+          printf '%s' '{"$schema":"https://opencode.ai/config.json","permission":{"edit":"allow","bash":"allow","webfetch":"allow","external_directory":"allow"}}' > opencode.json
+          opencode --version
+          opencode models opencode 2>&1 | grep -i free || true
+          opencode run --model opencode/deepseek-v4.1-flash-free \
+            "Прочитай задание $SITE/install.md и выполни его по шагам. Мой ключ интенсива: $HC7_KEY" 2>&1 | tee ~/oc-run.log | tail -80
+      - name: Проверка результата
+        if: always()
+        run: |
+          echo "--- журнал установки"; tail -25 ~/hc7-install.log || true
+          grep -q '^HC7_RESULT=OK' ~/hc7-install.log
+          export PATH="$HOME/.local/bin:$PATH"; hermes --version
+
+  opencode-win:
+    if: github.event_name == 'push' || inputs.opencode
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - name: Ставим OpenCode как участник
+        shell: powershell
+        run: |
+          npm install -g opencode-ai
+          opencode --version
+      - name: OpenCode ведёт установку по install.md
+        shell: powershell
+        env:
+          HC7_KEY: ${{ secrets.HC7_KEY }}
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\oc" | Out-Null
+          Set-Location "$env:USERPROFILE\oc"
+          '{"$schema":"https://opencode.ai/config.json","permission":{"edit":"allow","bash":"allow","webfetch":"allow","external_directory":"allow"}}' | Out-File -Encoding ascii opencode.json
+          & opencode run --model opencode/deepseek-v4.1-flash-free "Прочитай задание $env:SITE/install.md и выполни его по шагам. Мой ключ интенсива: $env:HC7_KEY" 2>&1 | Tee-Object -FilePath "$env:USERPROFILE\oc-run.log" | Select-Object -Last 80
+          exit 0
+      - name: Проверка результата
+        if: always()
+        shell: powershell
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Write-Host '--- журнал установки'
+          Get-Content "$env:USERPROFILE\hc7-install.log" -Tail 25 -ErrorAction SilentlyContinue
+          if (-not (Select-String -Path "$env:USERPROFILE\hc7-install.log" -Pattern 'HC7_RESULT=OK' -Quiet -ErrorAction SilentlyContinue)) { exit 1 }
