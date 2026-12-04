@@ -48,6 +48,24 @@ jobs:
           ls ~/.hermes/skills/hc7/cheap-ai-stack/scripts/prices.py ~/.hermes/skills/hc7/unorouter-subagents/scripts/uno.py
           hermes chat -Q -q "Сколько сейчас стоит модель glm-5.3 у разных сервисов? Проверь цены вживую своим навыком. Ответь коротко списком, не задавай вопросов." 2>&1 | tee rezultat/ceny.txt | tail -25
           grep -E "¥|₽|\\$" rezultat/ceny.txt
+      - name: Подключения — Telegram и Maton
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          cd ~/HermesWork
+          H=$(dirname "$(hermes config path | tail -1)")
+          ls $H/skills/hc7/telegram-bot/SKILL.md $H/skills/hc7/maton/SKILL.md $H/skills/hc7/api-gateway/SKILL.md
+          hermes chat -Q -q "Подключи мне Telegram. Я согласен, модуль ставь. Бота я ещё не создал — дай инструкцию к первому шагу." 2>&1 | tee rezultat/telegram.txt | tail -25
+          hermes chat -Q -q "Подключи Maton. Я согласен и уже зарегистрировался на maton.ai. Поставь программу maton и запусти вход — покажи мне ссылку для входа. Дальше я сам, вопросов не задавай." 2>&1 | tee rezultat/maton.txt | tail -25
+          eval "$(hermes pm env 2>/dev/null | python3 -c 'import json,sys; print("export PATH=" + json.load(sys.stdin)["PATH"] + ":$PATH")')" || true
+          echo '--- npm/maton:'; which -a npm node maton || true; maton --version || true
+          echo '--- шлюз с ненастоящим токеном:'
+          hermes config set TELEGRAM_BOT_TOKEN 123456:fake-token-for-ci >/dev/null
+          hermes config set TELEGRAM_ALLOWED_USERS 1 >/dev/null
+          (hermes gateway run > rezultat/gateway.txt 2>&1 &) ; sleep 45; pkill -f "gateway run" || true
+          tail -30 rezultat/gateway.txt; grep -ihE "telegram" rezultat/gateway.txt $H/logs/*.log 2>/dev/null | tail -10
+          hermes config set TELEGRAM_BOT_TOKEN "" >/dev/null || true
+          grep -i "BotFather" rezultat/telegram.txt
+          grep -iE "maton\.ai" rezultat/maton.txt
       - name: Навыки — картинка, презентация, монтаж
         run: |
           export PATH="$HOME/.local/bin:$PATH"
@@ -117,6 +135,28 @@ jobs:
           Get-ChildItem (Join-Path $env:LOCALAPPDATA 'hermes\skills\hc7') -Directory | ForEach-Object Name
           & hermes chat -Q -q "Сколько сейчас стоит модель glm-5.3 у разных сервисов? Проверь цены вживую своим навыком. Ответь коротко списком, не задавай вопросов." 2>&1 | Tee-Object -FilePath rezultat\ceny.txt | Select-Object -Last 25
           if (-not (Select-String -Path rezultat\ceny.txt -Pattern '¥|₽|\$' -Quiet)) { exit 1 }
+          exit 0
+      - name: Подключения — Telegram и Maton
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Set-Location (Join-Path $env:USERPROFILE 'HermesWork')
+          $H = Join-Path $env:LOCALAPPDATA 'hermes'
+          Get-ChildItem (Join-Path $H 'skills\hc7') -Directory | ForEach-Object Name
+          & hermes chat -Q -q "Подключи мне Telegram. Я согласен, модуль ставь. Бота я ещё не создал — дай инструкцию к первому шагу." 2>&1 | Tee-Object -FilePath rezultat\telegram.txt | Select-Object -Last 25
+          & hermes chat -Q -q "Подключи Maton. Я согласен и уже зарегистрировался на maton.ai. Поставь программу maton и запусти вход — покажи мне ссылку для входа. Дальше я сам, вопросов не задавай." 2>&1 | Tee-Object -FilePath rezultat\maton.txt | Select-Object -Last 25
+          Write-Host '--- npm/maton:'; Get-Command npm, node, maton -All -ErrorAction SilentlyContinue | Format-Table Name, Source -AutoSize | Out-String -Width 300
+          Write-Host '--- шлюз с ненастоящим токеном:'
+          & hermes config set TELEGRAM_BOT_TOKEN 123456:fake-token-for-ci | Out-Null
+          & hermes config set TELEGRAM_ALLOWED_USERS 1 | Out-Null
+          $gw = Start-Process hermes -ArgumentList 'gateway','run' -RedirectStandardOutput rezultat\gateway.txt -RedirectStandardError rezultat\gateway-err.txt -PassThru -WindowStyle Hidden
+          Start-Sleep 45; Stop-Process -Id $gw.Id -Force -ErrorAction SilentlyContinue
+          Get-Content rezultat\gateway.txt, rezultat\gateway-err.txt -Tail 30 -ErrorAction SilentlyContinue
+          Get-ChildItem (Join-Path $H 'logs') -Filter *.log -ErrorAction SilentlyContinue | Select-String -Pattern 'telegram' | Select-Object -Last 10
+          & hermes config set TELEGRAM_BOT_TOKEN '""' | Out-Null
+          $ok = (Select-String -Path rezultat\telegram.txt -Pattern 'BotFather' -Quiet) -and (Select-String -Path rezultat\maton.txt -Pattern 'maton\.ai' -Quiet)
+          if (-not $ok) { exit 1 }
           exit 0
       - name: Навыки — картинка, презентация, монтаж
         shell: pwsh
