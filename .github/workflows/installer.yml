@@ -28,6 +28,7 @@ jobs:
         env:
           HC7_KEY: ${{ secrets.HC7_KEY }}
           HC7_MEDIA_KEY: ${{ secrets.HC7_MEDIA_KEY }}
+          npm_config_user_agent: npm/undefined node/v24 (как оставляет OpenCode)
         run: |
           sw_vers; uname -m; df -h ~ | tail -1
           curl -fsSL "$SITE/install.sh" -o i.sh
@@ -106,6 +107,7 @@ jobs:
         env:
           HC7_KEY: ${{ secrets.HC7_KEY }}
           HC7_MEDIA_KEY: ${{ secrets.HC7_MEDIA_KEY }}
+          npm_config_user_agent: npm/undefined node/v24 (как оставляет OpenCode)
         run: |
           $ErrorActionPreference = 'Continue'
           $PSVersionTable.PSVersion
